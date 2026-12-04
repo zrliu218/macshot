@@ -1085,7 +1085,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
             aliyunSecretField = NSSecureTextField()
             aliyunSecretField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-            aliyunSecretField.placeholderString = "\u2022\u2022\u2022\u2022\u2022\u2022"
+            aliyunSecretField.placeholderString = "••••••"
             aliyunSecretField.stringValue = TranslationService.aliyunAccessKeySecret
             aliyunSecretField.target = self
             aliyunSecretField.action = #selector(aliyunCredentialsChanged(_:))
