@@ -1,14 +1,120 @@
 # Changelog
 
-## [Unreleased]
+## [4.5.0-beta.2] - 2026-11-14
+
+### New
+
+- **Editable projects**: save a capture as a `.macshot` file with every annotation still editable, and reopen it later from Finder, File > Open... or `macshot://open`, independent of history. Save Project is ⇧⌘S in the Editor (or the new top-bar button), Save Project As is ⌥⇧⌘S. (#497)
+- **Select & Move tool**: the first toolbar button (V) only selects, moves and resizes annotations; dragging on empty space draws a selection box instead of a new annotation. (#497)
+- **Measure in real units**: Set Scale in the Measure tool turns a line along something of known length (`90 mm`, `3 1/2 in`, `6' 2"`) into a scale, and every measurement shows mm, cm, m, inches or feet. The scale is kept in history and in projects. (#497)
+- **Arrow keys nudge** the selected annotations by 1 pt (10 pt with Shift), handy for lining up pasted screenshots; a run of nudges undoes in one step. (#497)
+- With the menu bar menu open, ⌘V opens the clipboard image in the Editor (unless you gave Open from Clipboard its own shortcut) and ⌘O opens a file. (#497)
+
+### Fixed
+
+- Resize handles, the rotate knob and the delete button of an image pasted at the edge of the Editor canvas couldn't be reached. The canvas now has room around it for them. (#497)
+- Undoing a crop, flip or canvas growth in the Editor left annotations shifted or mirrored.
+- Moving several selected annotations took one undo per annotation to put back; it's now one step.
+- Moving a pixelate or blur reopened from history, or carried over from the capture, could drop it to its see-through preview.
+- A magnifier's source area didn't follow the image after a crop or flip, and the Editor's size label could show the old size after an undo.
+
+## [4.5.0-beta.1] - 2026-11-13
+
+### New
+
+- **Drag the edited image out of the Editor**: the handle next to the zoom menu drops the image, with annotations and beautify, into Finder, Messages or any app that takes files. Click it to copy. (#514)
+- **Pins can open where they were captured**, on top of the original content. Settings > Capture > Pin position. Thanks @yohey03518. (#331, #465)
+- **Toolbar appearance**: Dark (the default, as before), Light or Follow System. Settings > General. Thanks @RyanStarFox. (#427, #459)
+- **Beautify without a background**: turn off Background to keep the padding transparent with the shadow on it. JPEG fills it with white. Thanks @RyanStarFox. (#460)
+- **Default colors**: choose the swatches the color picker offers. Settings > Tools. Thanks @cktgh. (#494)
+- **Type a hex color code** in the color picker. Thanks @cktgh. (#489)
+- **Hide the bottom toolbar** and pick tools with their keyboard shortcuts instead. Settings > Tools. Thanks @tnrich. (#490, #491)
+- **Floating preview options**: choose what clicking a preview does, and whether it stays, waits or closes while its capture is open in the Editor. Settings > Capture. Thanks @stepanenko3. (#492)
+- **Start captures in move mode** (off by default): dragging inside a new selection moves it until you pick a tool. Settings > Capture. Thanks @morefreefg. (#502)
+
+### Improved
+
+- **OCR runs in its own helper process.** On macOS 27, a recognition that gets stuck no longer makes later OCR slow or empty until macshot restarts; the fast model answers meanwhile and the helper is replaced. (#508)
+- **Screen Recording that won't come back after the signature change**: the "Turn Screen Recording back on" window shows the exact reset command with Copy and Restart buttons. (#496)
+- macshot no longer asks for Screen Recording again and again while access is being repaired, and new users no longer see the "Welcome back" version of the permission window. Thanks @newtonlorenz. (#493)
+
+### Fixed
+
+- Main display captures coming out as a 1x image in the corner of a 2x canvas on some macOS 27 setups. Thanks @daresTheDevil. (#499, #500)
+- The menu bar menu opening behind full-screen apps on macOS 27. Thanks @Romain04240. (#511)
+- Scroll capture auto-scrolling up instead of down with Mac Mouse Fix's reversed scrolling. Thanks @Saafo. (#510)
+- Pipes (`|`) from window titles in filenames, which SharePoint and Teams reject. Thanks @AwaleSagar. (#487, #505)
+- "Restart macshot" and "Relaunch Now" after a settings import sometimes leaving no copy of macshot running.
+
+## [4.4.0] - 2026-11-01
+
+### Before you update
+
+- **macshot has a new developer signature**, so macOS may ask you to allow Screen Recording again (and Accessibility or Input Monitoring if you use them). If macshot looks enabled in System Settings but capture fails, remove it with the minus button (−) and add it back from Applications with the plus button (+). Your settings, history and recordings are kept.
+
+### New
+
+- **Studio, a redesigned video editor**: a sidebar for background, pointer, zoom, keystrokes, camera and captions, a multi-lane timeline with thumbnails, waveform and snapping, undo/redo, and autosaved projects.
+- **Editable pointer and Auto Zoom**: restyle, resize, smooth or hide the cursor and its click effects after recording, and get zooms generated from your clicks and typing that follow the pointer.
+- **Backgrounds and framing** for recordings: gradients, macOS wallpapers, colors or your own image, with padding, rounded corners, shadow and aspect ratio presets.
+- **Webcam as its own track**: move and resize it while recording, and change its shape, size and position afterwards. (#429)
+- **Captions and keystroke labels**, transcribed on your Mac and exportable as SRT.
+- **Record GIF** from the menu or its own hotkey; press a record hotkey again to stop. (#423)
+- **Every emoji in the stamp tool**, with search by name. (#473)
+- **Filename tokens and date folders**: `{app}`, `{yyyy}`, `{MM}`, `{dd}` and more, and a `/` files screenshots into subfolders. (#422)
+- **Press R** on the capture screen to bring back the last area. (#359)
+- Smaller additions: open the Editor right after selecting (#474), copy screenshots in your image format as well as PNG (#373), date folders for S3 uploads (#417), and "Open With" macshot for videos in Finder (#461).
+
+### Improved
+
+- **Much faster capture on multiple displays**: 4.2 s down to 0.2 s on four displays. (#349)
+- **Scroll capture rebuilt**: translucent navbars, sticky sidebars, cookie banners and pinned boxes appear once instead of repeating, videos stay whole, mouse wheels no longer lose content, and ⌘C or Return finishes the capture. (#484, #437)
+- **macOS 27**: OCR no longer hangs, and the capture and record menu items keep their icons. (#439, #313)
+- Exported MP4s start playing before they have fully downloaded, and recordings play in Telegram and FFmpeg-based players. (#452, #450, #449)
+- The text tool's icon is a plain "T" in every language. (#485)
+
+### Fixed
+
+- Recordings with system audio stopping with "Audio encoding could not keep up". (#444, #453, #455)
+- OCR garbling Chinese, Japanese and other non-Latin text on lines that also contain English. (#462)
+- A trackpad double-tap drag copying the capture instead of drawing. (#467)
+- Captures confirming themselves when another app sent ⌘C after a drag. (#477)
+- Screenshots appearing twice in clipboard managers. (#483)
+- Global hotkeys that silently did nothing when two actions shared a shortcut. (#445)
+- Capture OCR doing nothing after right-click, F or R selection. (#440)
+- macshot missing from the Screen Recording list on first launch. (#299)
+- macshot freezing for seconds when confirming a capture with a slow audio device. (#418)
+- Microphone recordings failing after a restart because a stale default microphone had been saved.
+
+Thanks to @ivanilsonsousa, @mdtoupin, @defia, @mjjjjaazing, @DasCanard, @zkmn73, @a1exsun, @Redth, @ClmntCh7 and @hhktony for their contributions.
+
+## [4.4.0-beta.7] - 2026-11-01
 
 ### Added
 
 - Move and resize the webcam during recording, with optional corner snapping. Studio replays recorded placement changes. Thanks @ivanilsonsousa. (#429)
 - Record GIF menu item and configurable hotkey, plus Save + copy to clipboard when a recording stops. Thanks @mdtoupin. (#423)
+- macshot appears in Finder's "Open With" menu for MP4, MOV and M4V videos, which open in the video editor. (#461)
+
+### Changed
+
+- Pressing the Record Area or Record GIF hotkey again stops the recording.
+- Record GIF opens the take in the video editor with GIF already selected as the export format, when the recording destination is "Open editor".
+- The webcam bubble takes clicks while recording so it can be moved and resized. Clicks and scrolling over the bubble no longer reach the app underneath.
 
 ### Fixed
 
+- **Chinese, Japanese and other non-Latin text** on lines that also contain English came out garbled in OCR, e.g. "174531 Privacy & Security". Text recognition now uses your system languages ahead of English. (#462)
+- **macshot was missing from the Screen Recording list on first launch**: macOS lists an app only after it asks for access, and the permission window never asked. "Open System Settings" now asks first, so macshot is in the list ready to switch on. (#299)
+- **Scroll capture on modern pages**: stitching no longer breaks on translucent navbars (their blur changes as content passes under them), pages where only a center column scrolls between fixed sidebars (x.com), fixed gradient backgrounds, cookie banners and floating boxes pinned to the bottom, or lists of near-identical rows. Navbars, sidebars and banners now appear once instead of being repeated down the image, and a mismatched frame no longer drops the rest of the page.
+- **Scroll capture with videos and sticky panels**: playing videos and animations are kept whole instead of being sliced into strips (x.com, YouTube, Reddit). Sidebars that scroll and then stick (x.com's right column, Stack Overflow's), sticky tables of contents (Wikipedia) and side panels that move at their own pace (GitHub's file tree) appear once, cookie panels that slide in late are held back, and the mouse pointer is no longer stamped down the image.
+- **Scroll capture with a mouse wheel**: a wheel moves the page in large animated steps between scroll events, which outran the capture and lost content. Frames are now taken continuously while the page moves. (#484)
+- **Drawing with a trackpad double-tap drag copied the capture**: with "tap to click", a drag starts with a double tap, which double-click-to-copy treated as a copy. Every annotation drawn that way copied the image and added a floating thumbnail, and the annotation itself was lost. A double-click inside the selection now copies only when the second click doesn't move. (#467)
+- **Captures confirmed by themselves right after selecting or drawing**: some apps send ⌘C after any mouse drag to copy selected text, and macshot treated it as Copy. A ⌘C within a quarter second of releasing the mouse is now ignored. (#477)
+- **Each screenshot showed up twice in clipboard managers** (Maccy, Raycast, Paste): one Copy changed the clipboard twice. It now changes it once. (#483)
+- **Global hotkeys that silently did nothing**: two actions could share a shortcut, and the second never fired. Setting a shortcut now takes it away from the action that had it, and existing duplicates are cleared. Thanks @zkmn73. (#445, #446)
+- **Recording filenames now match the Settings preview**: `{app}` names every take, and "Show in Finder" files recordings into the template's folders like Save + copy does.
+- **Capture OCR did nothing with some ways of selecting**: right-click selection, F (full screen) and R (last area) ignored OCR mode. Every way of selecting now runs it, a spinner shows while text is recognized, and Escape cancels. Thanks @a1exsun. (#440, #302)
 - Exported audio plays in FFmpeg-based players and services by keeping its sample-rate clock. Thanks @Redth. (#449)
 - Small silence buffers advance a silent system track when it holds up microphone encoding. Queued audio still drains at stop, and persistent overload remains an explicit failure. Based on the investigation in #456.
 - Webcam resizing preserves the initial grab offset and opposite corner. Cancelled GIF requests do not affect later captures, and Save + copy also copies after choosing a destination in the Save dialog.

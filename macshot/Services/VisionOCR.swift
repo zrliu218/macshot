@@ -25,10 +25,14 @@ struct OCRScanResult: Sendable {
     }
 }
 
+// Compiled into both the app and the macshotOCR XPC service. The entry points
+// that choose between them (performTextRecognition and friends) are app-only,
+// in VisionOCR+Routing.swift.
 enum VisionOCR {
 
-    /// All consumers share the same recovery path, including geometry-based tools.
-    nonisolated static func performTextRecognition(
+    /// The pre-service recovery path: accurate, then fast, in this process.
+    /// Used when the OCR service isn't embedded (unit tests) or can't launch.
+    nonisolated static func performTextRecognitionInProcess(
         cgImage: CGImage,
         completionHandler: @escaping ([OCRTextObservation], Error?) -> Void
     ) {
@@ -37,22 +41,12 @@ enum VisionOCR {
         }, completion: completionHandler).start()
     }
 
-    nonisolated static func performTextAndQRCodeRecognition(
-        cgImage: CGImage,
-        completionHandler: @escaping (OCRScanResult) -> Void
-    ) {
-        performTextRecognition(cgImage: cgImage) { observations, _ in
-            let text = observations.map(\.text).joined(separator: "\n")
-            let qrCodes = detectQRCodes(cgImage: cgImage)
-            completionHandler(OCRScanResult(text: text, qrCodes: qrCodes))
-        }
-    }
-
     /// Starts exactly one attempt. Cancellation is best effort: the session's
     /// deadline does not wait for Vision to acknowledge it or finish compiling.
     nonisolated static func startTextRecognition(
         cgImage: CGImage,
         recognitionLevel: VNRequestTextRecognitionLevel,
+        preferredLanguages: [String] = userLanguages(),
         completion: @escaping (Result<[OCRTextObservation], Error>) -> Void
     ) -> () -> Void {
         if #available(macOS 15.0, *) {
@@ -62,6 +56,12 @@ enum VisionOCR {
                     request.recognitionLevel = recognitionLevel == .accurate ? .accurate : .fast
                     request.usesLanguageCorrection = true
                     request.automaticallyDetectsLanguage = true
+                    let languages = recognitionLanguages(
+                        preferred: preferredLanguages,
+                        supported: request.supportedRecognitionLanguages.map(\.maximalIdentifier))
+                    if !languages.isEmpty {
+                        request.recognitionLanguages = languages.map { Locale.Language(identifier: $0) }
+                    }
                     let observations = try await request.perform(on: cgImage)
                     let lines = observations.compactMap { observation -> OCRTextObservation? in
                         guard let candidate = observation.topCandidates(1).first else { return nil }
@@ -77,27 +77,98 @@ enum VisionOCR {
             return { task.cancel() }
         }
 
+        let request = makeLegacyRequest(recognitionLevel: recognitionLevel, preferredLanguages: preferredLanguages)
+        DispatchQueue.global(qos: .userInitiated).async {
+            completion(performLegacy(request, cgImage: cgImage))
+        }
+        return { request.cancel() }
+    }
+
+    /// Synchronous legacy-API recognition on the calling thread. The app's
+    /// fast fallback uses it on its own serial queue, so a slow request never
+    /// occupies a Swift concurrency thread.
+    nonisolated static func recognizeWithLegacyAPI(
+        cgImage: CGImage,
+        recognitionLevel: VNRequestTextRecognitionLevel,
+        preferredLanguages: [String]
+    ) -> Result<[OCRTextObservation], Error> {
+        performLegacy(makeLegacyRequest(recognitionLevel: recognitionLevel, preferredLanguages: preferredLanguages),
+                      cgImage: cgImage)
+    }
+
+    nonisolated private static func makeLegacyRequest(
+        recognitionLevel: VNRequestTextRecognitionLevel,
+        preferredLanguages: [String]
+    ) -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = recognitionLevel
         request.usesLanguageCorrection = true
         if #available(macOS 13.0, *) {
             request.automaticallyDetectsLanguage = true
+            let languages = recognitionLanguages(
+                preferred: preferredLanguages,
+                supported: (try? request.supportedRecognitionLanguages()) ?? [])
+            if !languages.isEmpty { request.recognitionLanguages = languages }
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                try VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
-                let lines = (request.results ?? []).compactMap { observation -> OCRTextObservation? in
-                    guard let candidate = observation.topCandidates(1).first else { return nil }
-                    return OCRTextObservation(text: candidate.string,
-                        boundingBox: observation.boundingBox,
-                        substringBounds: { (try? candidate.boundingBox(for: $0))?.boundingBox })
-                }
-                completion(.success(lines))
-            } catch {
-                completion(.failure(error))
+        return request
+    }
+
+    nonisolated private static func performLegacy(_ request: VNRecognizeTextRequest,
+                                                  cgImage: CGImage) -> Result<[OCRTextObservation], Error> {
+        do {
+            try VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
+            let lines = (request.results ?? []).compactMap { observation -> OCRTextObservation? in
+                guard let candidate = observation.topCandidates(1).first else { return nil }
+                return OCRTextObservation(text: candidate.string,
+                    boundingBox: observation.boundingBox,
+                    substringBounds: { (try? candidate.boundingBox(for: $0))?.boundingBox })
             }
+            return .success(lines)
+        } catch {
+            return .failure(error)
         }
-        return { request.cancel() }
+    }
+
+    /// The user's languages: system order first, then macshot's own UI language.
+    nonisolated static func userLanguages() -> [String] {
+        var languages = Locale.preferredLanguages
+        if let app = UserDefaults.standard.string(forKey: "appLanguage"), app != "system", !app.isEmpty {
+            languages.append(app)
+        }
+        return languages
+    }
+
+    /// Languages to hand Vision, in priority order. Automatic detection alone
+    /// keeps English as the only recognition language, which garbles CJK on
+    /// lines that also contain Latin text (#462), and the order matters: the
+    /// user's own script has to come before English. Returns the user's
+    /// supported languages followed by English, or empty (Vision's default)
+    /// when that would just be English.
+    nonisolated static func recognitionLanguages(preferred: [String], supported: [String]) -> [String] {
+        guard #available(macOS 13.0, *) else { return [] }
+        struct Key: Equatable { let language: String; let script: String?; let region: String? }
+        func key(_ identifier: String) -> Key? {
+            let language = Locale.Language(identifier: identifier.replacingOccurrences(of: "_", with: "-"))
+            let maximal = Locale.Language(identifier: language.maximalIdentifier)
+            guard let code = maximal.languageCode?.identifier else { return nil }
+            return Key(language: code, script: maximal.script?.identifier, region: maximal.region?.identifier)
+        }
+        let candidates = supported.compactMap { id in key(id).map { (id, $0) } }
+        var result: [String] = []
+        for identifier in preferred {
+            guard let wanted = key(identifier) else { continue }
+            // Same language and script (zh-Hans vs zh-Hant), exact region first.
+            let sameScript = candidates.filter { $0.1.language == wanted.language && $0.1.script == wanted.script }
+            guard let match = sameScript.first(where: { $0.1.region == wanted.region }) ?? sameScript.first,
+                  !result.contains(match.0) else { continue }
+            result.append(match.0)
+        }
+        if let english = candidates.first(where: { $0.1.language == "en" && $0.1.region == "US" })
+            ?? candidates.first(where: { $0.1.language == "en" }),
+           !result.contains(where: { key($0)?.language == "en" }) {
+            result.append(english.0)
+        }
+        return result.allSatisfy({ key($0)?.language == "en" }) ? [] : result
     }
 
     nonisolated static func detectQRCodes(cgImage: CGImage) -> [QRCodePayload] {

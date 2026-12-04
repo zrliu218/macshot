@@ -36,8 +36,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// Opens a video in the editor.
     /// - Parameter deleteOnClose: Temporary input is removed after the editor
     ///   and its readers release it. Durable recordings are always retained.
-    static func open(url: URL, deleteOnClose: Bool = true) {
+    /// - Parameter exportFormat: Preselects the export format for this window
+    ///   only (Record GIF opens its take ready to export a GIF). The user's
+    ///   remembered format changes only if they pick one in the export panel.
+    static func open(url: URL, deleteOnClose: Bool = true, exportFormat: VideoExportSettings.Format? = nil) {
         let controller = VideoEditorWindowController(window: nil)
+        if let exportFormat { controller.exportSettings.format = exportFormat }
         activeControllers.append(controller)
         if activeControllers.count == 1 { NSApp.setActivationPolicy(.regular) }
         controller.prepare(url: url, deleteOnClose: deleteOnClose)
@@ -596,6 +600,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     func handleKeyEquivalent(_ event: NSEvent) -> Bool {
         if let responder = window?.firstResponder as? NSTextView, responder.isEditable { return false }
+        // A popover's text field over the editor (e.g. a color picker's hex
+        // code): ⌘C must copy the typed text, not the video.
+        if ForeignTextEditing.isActive(outside: window) {
+            return ForeignTextEditing.keyEquivalentResult(for: event)
+        }
         switch EditorCommandShortcutManager.action(for: event) {
         case .undo?: undoAction(); return true
         case .redo?: redoAction(); return true

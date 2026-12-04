@@ -64,7 +64,7 @@ private final class ScreenshotOverlayRootView: NSView {
 protocol OverlayWindowControllerDelegate: AnyObject {
     func overlayDidCancel(_ controller: OverlayWindowController)
     func overlayDidConfirm(_ controller: OverlayWindowController, capturedImage: NSImage?, annotationData: CaptureAnnotationData?)
-    func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?)
+    func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?, source: PinSource?)
     func overlayDidRequestOCR(_ controller: OverlayWindowController, result: OCRScanResult, image: NSImage?)
     func overlayDidRequestUpload(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?)
     func overlayDidRequestStartRecording(
@@ -88,6 +88,9 @@ protocol OverlayWindowControllerDelegate: AnyObject {
 
 extension OverlayWindowControllerDelegate {
     func overlayDidRequestRestoreLastSelection(_ controller: OverlayWindowController) {}
+    func overlayDidRequestCopyScrollCapture(_ controller: OverlayWindowController) {
+        overlayDidRequestStopScrollCapture(controller)
+    }
 }
 
 /// Manages one fullscreen overlay per screen.
@@ -133,6 +136,16 @@ class OverlayWindowController {
     private var overlayWindow: OverlayWindow?
     private var shareDelegate: SharePickerDelegate?
     private var shareDismissTime: Date = .distantPast
+    /// Bumped by dismiss() and tearDown(). A pooled controller serves many
+    /// capture sessions, so async work (OCR) only acts if the session that
+    /// started it is still live.
+    private var sessionGeneration = 0
+    /// Text + QR recognition for the OCR action. Calls back on any queue.
+    var recognizeTextAndQRCodes: (CGImage, @escaping (OCRScanResult) -> Void) -> Void = { cgImage, completion in
+        DispatchQueue.global(qos: .userInitiated).async {
+            VisionOCR.performTextAndQRCodeRecognition(cgImage: cgImage, completionHandler: completion)
+        }
+    }
     var windowNumber: CGWindowID {
         overlayWindow.map { CGWindowID($0.windowNumber) } ?? CGWindowID.max
     }
@@ -430,6 +443,7 @@ class OverlayWindowController {
     /// what makes the next capture instant, since WindowServer's per-window
     /// composition cache survives `orderOut`).
     func dismiss() {
+        sessionGeneration &+= 1
         saveSelectionIfNeeded()
         overlayView?.reset()
         overlayView?.screenshotImage = nil
@@ -452,6 +466,7 @@ class OverlayWindowController {
     /// (display added/removed), or app shutdown. After this the controller is
     /// dead and a new one must be constructed.
     func tearDown() {
+        sessionGeneration &+= 1
         overlayView?.reset()
         overlayView?.overlayDelegate = nil
         overlayWindow?.contentView = nil
@@ -475,8 +490,7 @@ class OverlayWindowController {
     private func playCopySound() {
         let soundEnabled = UserDefaults.standard.object(forKey: "playCopySound") as? Bool ?? true
         guard soundEnabled else { return }
-        AppDelegate.captureSound?.stop()
-        AppDelegate.captureSound?.play()
+        CaptureSound.shared.play()
     }
 
     private func captureRegion() -> NSImage? {
@@ -490,7 +504,7 @@ class OverlayWindowController {
         guard let view = overlayView else { return nil }
         let annotations = view.annotations.filter { $0.isMovable }
         let editState = view.captureEditState()
-        guard !annotations.isEmpty || editState.hasPostProcessing else { return nil }
+        guard !annotations.isEmpty || editState.hasEditableState else { return nil }
 
         let sel = view.selectionRect
         let shifted = annotations.map { ann -> Annotation in
@@ -501,7 +515,7 @@ class OverlayWindowController {
         return CaptureAnnotationData(
             rawImage: rawImage,
             annotations: shifted,
-            editState: editState.hasPostProcessing ? editState : nil
+            editState: editState.hasEditableState ? editState : nil
         )
     }
 
@@ -510,7 +524,7 @@ class OverlayWindowController {
         let editState = view.captureEditState()
         let snapWindowImg = view.snappedWindowImage
         let hasAnnotations = view.annotations.contains(where: { $0.isMovable })
-        guard hasAnnotations || editState.hasPostProcessing else { return nil }
+        guard hasAnnotations || editState.hasEditableState else { return nil }
         let rawImage: NSImage? = (editState.beautifyIsWindowSnap && snapWindowImg != nil)
             ? snapWindowImg : view.captureSelectedRegionRaw()
         guard let rawImage else { return nil }
@@ -539,6 +553,18 @@ class OverlayWindowController {
             return true
         }
         return result
+    }
+
+    /// Where a pin of the current selection came from. Read before dismiss()
+    /// resets the selection. A cross-screen capture is stitched from the
+    /// unsnapped rect, at most half a point from this one.
+    private func pinSource(capturedSize: NSSize) -> PinSource? {
+        guard let view = overlayView else { return nil }
+        let rect = view.pixelSnappedSelectionRect.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
+        let contentOrigin = view.beautifyEnabled
+            ? BeautifyRenderer.contentRect(forImageSize: capturedSize, config: view.beautifyConfig).origin
+            : nil
+        return PinSource(rect: rect, contentOrigin: contentOrigin)
     }
 
     private func applyBeautifyIfNeeded(_ image: NSImage?) -> NSImage? {
@@ -656,10 +682,11 @@ extension OverlayWindowController: OverlayViewDelegate {
     func overlayViewDidRequestPin() {
         guard var image = captureRegion() else { return }
         let annotationData = currentAnnotationDataForHistory()
+        let source = pinSource(capturedSize: image.size)
         image = applyBeautifyIfNeeded(image) ?? image
         playCopySound()
         dismiss()
-        overlayDelegate?.overlayDidRequestPin(self, image: image, annotationData: annotationData)
+        overlayDelegate?.overlayDidRequestPin(self, image: image, annotationData: annotationData, source: source)
     }
 
     func overlayViewDidRequestOCR() {
@@ -667,16 +694,17 @@ extension OverlayWindowController: OverlayViewDelegate {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return
         }
+        overlayView?.isRecognizingText = true
+        let generation = sessionGeneration
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextAndQRCodeRecognition(cgImage: cgImage) { [weak self] result in
-                guard let self = self else { return }
-                let capturedImage = image  // capture before dismiss
-                DispatchQueue.main.async {
-                    self.playCopySound()
-                    self.dismiss()
-                    self.overlayDelegate?.overlayDidRequestOCR(self, result: result, image: capturedImage)
-                }
+        recognizeTextAndQRCodes(cgImage) { [weak self] result in
+            DispatchQueue.main.async {
+                // Cancelled with Escape, or this pooled overlay already serves a
+                // newer capture: the result must not dismiss it or open a window.
+                guard let self = self, self.sessionGeneration == generation else { return }
+                self.playCopySound()
+                self.dismiss()
+                self.overlayDelegate?.overlayDidRequestOCR(self, result: result, image: image)
             }
         }
     }
@@ -789,6 +817,10 @@ extension OverlayWindowController: OverlayViewDelegate {
         overlayDelegate?.overlayDidRequestStopScrollCapture(self)
     }
 
+    func overlayViewDidRequestCopyScrollCapture() {
+        overlayDelegate?.overlayDidRequestCopyScrollCapture(self)
+    }
+
     func overlayViewDidRequestCancelScrollCapture() {
         overlayDelegate?.overlayDidRequestCancelScrollCapture(self)
     }
@@ -888,7 +920,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         DetachedEditorWindowController.open(
             image: image, tool: tool, color: color, strokeWidth: stroke,
             annotations: shiftedAnnotations, fromCapture: true,
-            editState: editState.hasPostProcessing ? editState : nil)
+            editState: editState.hasEditableState ? editState : nil)
     }
 
     @available(macOS 14.0, *)
