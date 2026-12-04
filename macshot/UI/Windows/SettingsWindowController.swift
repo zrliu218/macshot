@@ -128,6 +128,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var s3BucketField: NSTextField!
     private var s3AccessKeyField: NSTextField!
     private var s3SecretKeyField: NSSecureTextField!
+    // Aliyun translation controls
+    private var aliyunKeyField: NSTextField!
+    private var aliyunSecretField: NSSecureTextField!
     private var s3PublicURLField: NSTextField!
     private var s3PathPrefixField: NSTextField!
     private var s3PublicReadCheckbox: NSButton!
@@ -1060,11 +1063,33 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             translationProviderPopup.addItems(withTitles: [
                 L("Apple (on-device)"),
                 L("Google Translate"),
+                L("Aliyun Translate"),
             ])
-            translationProviderPopup.selectItem(at: TranslationService.provider == .apple ? 0 : 1)
+            switch TranslationService.provider {
+            case .apple: translationProviderPopup.selectItem(at: 0)
+            case .google: translationProviderPopup.selectItem(at: 1)
+            case .aliyun: translationProviderPopup.selectItem(at: 2)
+            }
             translationProviderPopup.target = self
             translationProviderPopup.action = #selector(translationProviderChanged(_:))
             stack.addArrangedSubview(labeledRow(L("Engine:"), controls: [translationProviderPopup]))
+            stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+
+            aliyunKeyField = NSTextField()
+            aliyunKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+            aliyunKeyField.placeholderString = "LTAI..."
+            aliyunKeyField.stringValue = TranslationService.aliyunAccessKeyId
+            aliyunKeyField.target = self
+            aliyunKeyField.action = #selector(aliyunCredentialsChanged(_:))
+            stack.addArrangedSubview(labeledRow(L("Aliyun AccessKey ID:"), controls: [aliyunKeyField]))
+
+            aliyunSecretField = NSSecureTextField()
+            aliyunSecretField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+            aliyunSecretField.placeholderString = "\u2022\u2022\u2022\u2022\u2022\u2022"
+            aliyunSecretField.stringValue = TranslationService.aliyunAccessKeySecret
+            aliyunSecretField.target = self
+            aliyunSecretField.action = #selector(aliyunCredentialsChanged(_:))
+            stack.addArrangedSubview(labeledRow(L("Aliyun AccessKey Secret:"), controls: [aliyunSecretField]))
             stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
 
             let providerNote = NSTextField(wrappingLabelWithString: L("Apple translation is faster and works offline. Google Translate supports more languages."))
@@ -3417,7 +3442,16 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     }
 
     @objc private func translationProviderChanged(_ sender: NSPopUpButton) {
-        TranslationService.provider = sender.indexOfSelectedItem == 0 ? .apple : .google
+        switch sender.indexOfSelectedItem {
+        case 0: TranslationService.provider = .apple
+        case 2: TranslationService.provider = .aliyun
+        default: TranslationService.provider = .google
+        }
+    }
+
+    @objc private func aliyunCredentialsChanged(_ sender: NSTextField) {
+        TranslationService.aliyunAccessKeyId = aliyunKeyField.stringValue
+        TranslationService.aliyunAccessKeySecret = aliyunSecretField.stringValue
     }
 
     @objc private func openTranslationSettings() {

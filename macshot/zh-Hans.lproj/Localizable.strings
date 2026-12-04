@@ -861,3 +861,7 @@
 
 "Snap webcam to corners when moved" = "移动时将摄像头吸附到角落";
 "Search emoji" = "搜索表情符号";
+
+"Aliyun Translate" = "阿里云翻译";
+"Aliyun AccessKey ID:" = "阿里云 AccessKey ID：";
+"Aliyun AccessKey Secret:" = "阿里云 AccessKey Secret：";
